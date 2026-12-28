@@ -323,7 +323,8 @@ module.exports = {
             if (aliases.length === 1) { //if there is only 1 match, redirect to this one
               return {uri: aliases[0].topic.uri};
             } else {
-              var visited = {};
+              var visited = Object.create(null);
+              var lookupErrors = [];
               var searchInDependencies = function(packages, level) {
                 packages = _.uniq(_.reject(_.compact(packages), function(package_name) {
                   return visited[package_name];
@@ -345,7 +346,9 @@ module.exports = {
                 return Promise.any(depsPromises).catch(Promise.AggregateError, function(errors) {
                   //not found in this level of dependency, search in next level
                   var deps = _.reduce(errors, function(acc, val) { // collect thrown dependencies
-                    return acc.concat(val.dependencies);
+                    if (val && _.isArray(val.dependencies)) return acc.concat(val.dependencies);
+                    lookupErrors.push(val); // a failed query, not a miss
+                    return acc;
                   }, []);
                   return searchInDependencies(deps, level + 1); // recurse to next level of dependency
                 });
@@ -356,6 +359,7 @@ module.exports = {
                 return {uri: uri};
               }).catch(function(err) {
                 if (err !== NOT_FOUND_IN_DEPENDENCIES) console.error(err);
+                _.each(lookupErrors, function(lookupError) { console.error(lookupError); });
                 return { uri: aliases[0].topic.uri}; // no match in dependencies, just redirect to first one
               });
 
