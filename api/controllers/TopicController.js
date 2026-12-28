@@ -8,6 +8,7 @@ var Promise = require('bluebird');
 var _ = require('lodash');
 var htmlEntities = require('html-entities');
 
+var NOT_FOUND_IN_DEPENDENCIES = 'not found in dependencies';
 
 module.exports = {
   /**
@@ -322,8 +323,13 @@ module.exports = {
             if (aliases.length === 1) { //if there is only 1 match, redirect to this one
               return {uri: aliases[0].topic.uri};
             } else {
+              var visited = {};
               var searchInDependencies = function(packages, level) {
-                if (level >= 3) return Promise.reject('too deep');
+                packages = _.uniq(_.reject(_.compact(packages), function(package_name) {
+                  return visited[package_name];
+                }));
+                _.each(packages, function(package_name) { visited[package_name] = true; });
+                if (level >= 3 || packages.length === 0) return Promise.reject(NOT_FOUND_IN_DEPENDENCIES);
                 var depsPromises = _.map(packages, function(package_name) {
                   return Dependency.findByDependant(package_name).then(function(deps) {
                     var depsNameArray = _.map(deps, 'dependency_name');
@@ -349,7 +355,7 @@ module.exports = {
               return searchInDependencies([fromPackage.package_name], 0).then(function(uri) {
                 return {uri: uri};
               }).catch(function(err) {
-                console.error(err);
+                if (err !== NOT_FOUND_IN_DEPENDENCIES) console.error(err);
                 return { uri: aliases[0].topic.uri}; // no match in dependencies, just redirect to first one
               });
 
