@@ -99,15 +99,25 @@ module.exports = {
     var sort = Utils.parseSort(req);
     var criteria = Utils.parseCriteria(req); 
 
-    Package.findAll({
+    // HEAD callers only want X-Total-Count, so skip loading the rows.
+    if (req.method === 'HEAD') {
+      return Package.count({ where: criteria }).then(function(count) {
+        res.set('X-Total-Count', count);
+        return res.status(200).end();
+      }).catch(function(err) {
+        return res.negotiate(err);
+      });
+    }
+
+    Package.findAndCountAll({
       limit: limit,
       where: criteria,
       offset: offset,
       order: sort,
       include: []
-    }).then(function(packages) {
-      res.set('X-Total-Count', packages.length);
-      return res.json(packages);
+    }).then(function(result) {
+      res.set('X-Total-Count', result.count);
+      return res.json(result.rows);
     }).catch(function(err) {
       return res.negotiate(err);
     });

@@ -8,6 +8,7 @@ var Promise = require('bluebird');
 var _ = require('lodash');
 var htmlEntities = require('html-entities');
 
+var NOT_FOUND_IN_DEPENDENCIES = 'not found in dependencies';
 
 module.exports = {
   /**
@@ -322,8 +323,14 @@ module.exports = {
             if (aliases.length === 1) { //if there is only 1 match, redirect to this one
               return {uri: aliases[0].topic.uri};
             } else {
+              var visited = Object.create(null);
+              var lookupErrors = [];
               var searchInDependencies = function(packages, level) {
-                if (level >= 3) return Promise.reject('too deep');
+                packages = _.uniq(_.reject(_.compact(packages), function(package_name) {
+                  return visited[package_name];
+                }));
+                _.each(packages, function(package_name) { visited[package_name] = true; });
+                if (level >= 3 || packages.length === 0) return Promise.reject(NOT_FOUND_IN_DEPENDENCIES);
                 var depsPromises = _.map(packages, function(package_name) {
                   return Dependency.findByDependant(package_name).then(function(deps) {
                     var depsNameArray = _.map(deps, 'dependency_name');
@@ -339,7 +346,9 @@ module.exports = {
                 return Promise.any(depsPromises).catch(Promise.AggregateError, function(errors) {
                   //not found in this level of dependency, search in next level
                   var deps = _.reduce(errors, function(acc, val) { // collect thrown dependencies
-                    return acc.concat(val.dependencies);
+                    if (val && _.isArray(val.dependencies)) return acc.concat(val.dependencies);
+                    lookupErrors.push(val); // a failed query, not a miss
+                    return acc;
                   }, []);
                   return searchInDependencies(deps, level + 1); // recurse to next level of dependency
                 });
@@ -349,7 +358,8 @@ module.exports = {
               return searchInDependencies([fromPackage.package_name], 0).then(function(uri) {
                 return {uri: uri};
               }).catch(function(err) {
-                console.error(err);
+                if (err !== NOT_FOUND_IN_DEPENDENCIES) console.error(err);
+                _.each(lookupErrors, function(lookupError) { console.error(lookupError); });
                 return { uri: aliases[0].topic.uri}; // no match in dependencies, just redirect to first one
               });
 
